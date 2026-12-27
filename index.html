@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en" data-tool="machine">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Is my machine wearing out?</title>
+<meta name="description" content="Record a fan, pump or washing machine while it is healthy, then again later, and see what changed in its sound.">
+<link rel="stylesheet" href="shared/style.css">
+<link rel="icon" href="icon.svg">
+<style>
+  .meter{height:14px;border-radius:7px;background:var(--soft);overflow:hidden;margin:.8rem 0}
+  .meter i{display:block;height:100%;width:0;background:var(--accent)}
+  .steps{display:flex;gap:.4rem;margin:0 0 1rem}
+  .steps i{flex:1;height:8px;border-radius:4px;background:var(--line)}.steps i.on{background:var(--accent)}
+  #record{font-size:1.15rem;padding:.8rem 1.4rem}
+  .band{fill:var(--s1);opacity:.2}.usual,.now{fill:none;stroke-width:2;stroke-linejoin:round}
+  .usual{stroke:var(--s1)}.now{stroke:var(--s2)}
+  .legend{display:flex;flex-wrap:wrap;gap:.2rem 1.2rem;font-size:.95rem}
+  .legend i{display:inline-block;width:1.4em;height:3px;margin-right:.4rem;vertical-align:.25em}
+  .notes{padding-left:1.2rem;margin:0 0 1rem;max-width:42rem}.notes li{margin-bottom:.5rem}
+  h1{margin-top:2.6rem}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Is my machine wearing out?</h1>
+  <p class="lead">Record a fan, pump or washing machine while it runs well. Record it again in a few weeks and see what changed.</p>
+
+  <div class="cols">
+    <section class="card">
+      <div class="field"><label for="machine">Which machine?</label><select id="machine"></select></div>
+      <form id="new" class="row" hidden>
+        <div class="field"><label for="name">Name it</label><input id="name" maxlength="40" placeholder="Bedroom fan, speed 3" autocomplete="off"></div>
+        <div class="field" style="flex:0 0 auto;align-self:end"><button class="go">Save</button></div>
+      </form>
+      <div id="work" hidden>
+        <h2 id="step"></h2>
+        <div class="steps" id="steps"></div>
+        <p id="advice"></p>
+        <button type="button" class="go" id="record">Record 8 seconds</button>
+        <div class="meter" id="meter" hidden><i></i></div>
+        <p id="status" aria-live="polite" class="small" style="margin-top:.7rem"></p>
+        <details><summary>Use a sound file instead</summary><label for="file" class="small">Any recording your browser can play, at least 5 seconds long.</label><input type="file" id="file" accept="audio/*,video/*"></details>
+        <button type="button" class="link" id="restart">Start its healthy recordings again</button>
+        <button type="button" class="link" id="remove">Delete this machine</button>
+      </div>
+      <p class="small" style="margin-top:1rem">The sound is measured on this device and then thrown away. Only a small summary of it is kept, in this browser.</p>
+    </section>
+
+    <section class="card" id="out">
+      <div id="empty"><h2>No result yet</h2>
+        <p>Three short recordings teach the page what healthy sounds like. After that, every new recording gets a comparison.</p>
+        <button type="button" id="demo">See it with a made up fan</button></div>
+      <div id="result" hidden>
+        <h2 id="verdict" aria-live="polite"></h2>
+        <ul class="notes" id="notes"></ul>
+        <div class="legend"><span><i style="background:var(--s1)"></i>Healthy</span><span><i style="background:var(--s2)"></i>This recording</span></div>
+        <div id="chart"></div>
+        <p class="small">Low notes are on the left and high notes on the right. Where the orange line pulls away from the blue one, the sound has changed. The shaded area is how much the healthy recordings varied.</p>
+        <details><summary>Show as a table</summary><div class="scroll" id="table"></div></details>
+      </div>
+      <div id="history"></div>
+    </section>
+  </div>
+
+  <details class="card"><summary>How it works, and what it cannot tell you</summary>
+    <p>The page splits the sound into about 46 bands from 60 Hz to 12,000 Hz, removes the overall loudness, and looks for four things: bands that moved more than the healthy recordings did, new steady tones, new repeating knocks, and extra hiss or rumble.</p>
+    <p>It hears change, not causes. It cannot say a bearing has failed, and it can miss faults that make no noise. Another room, another phone case, a different speed or a different load also change the sound, so keep those the same. If a machine smells hot, sparks, or trips the power, switch it off and get it checked whatever this page says.</p>
+    <p>If your machine is already noisy, record a second one of the same model as the healthy one. The comparison will be rougher.</p>
+  </details>
+</div>
+<footer><div class="wrap">Free and open source. No account, no tracking. <a href="https://github.com/colaco1123/machine-sound-check">Source code</a></div></footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>
