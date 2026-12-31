@@ -1,5 +1,7 @@
 // Turns a recording into a small fingerprint and compares fingerprints.
 // Only fingerprints are stored, never audio. No DOM code in here.
+import { loadDsp } from './dsp.js';
+
 const SIZE = 4096;
 const LOW = 60, HIGH = 12000;
 
@@ -47,13 +49,52 @@ export const BANDS = (() => { // six per octave
   return out;
 })();
 
-export function fingerprint(samples, rate) {
+// The analysis also exists as C compiled to WebAssembly (native/, dsp.wasm).
+// It loads in the background; until it is ready, or if it cannot load, the
+// JavaScript below does the same work.
+let dsp = null, generation = 0;
+/** Load dsp.wasm from source (URL or bytes), or pass null to switch it off. Resolves to whether it is in use. */
+export function useNative(source = new URL('./dsp.wasm', import.meta.url)) {
+  const mine = ++generation;
+  if (!source) { dsp = null; return Promise.resolve(false); }
+  return loadDsp(source).then((d) => { if (mine === generation) dsp = d; return !!d && mine === generation; });
+}
+export const nativeReady = useNative();
+export const usingNative = () => !!dsp;
+
+/**
+ * Everything fingerprint() measures, before rounding. engine: 'auto' uses
+ * WebAssembly when loaded, 'js' forces the JavaScript path, 'wasm' insists
+ * on WebAssembly.
+ */
+export function analyse(samples, rate, engine = 'auto') {
+  if (engine !== 'js' && dsp) {
+    try {
+      const r = dsp.analyse(samples, rate, { size: SIZE, bands: BANDS, semitone: 2 ** (1 / 12), low: LOW, high: HIGH });
+      if (r) return r;
+    } catch (e) { console.warn(e); }
+  }
+  if (engine === 'wasm') throw new Error('WebAssembly analysis is not available');
+  return analyseJS(samples, rate);
+}
+
+export function fingerprint(samples, rate, engine = 'auto') {
+  const n = samples.length, hz = rate / SIZE, r = analyse(samples, rate, engine);
+  return {
+    level: round(r.level), clipped: r.clipped / n, seconds: n / rate,
+    bands: r.bands.map((v) => (v === null ? null : round(v - r.mid))),
+    tones: r.tones.map(([i, tall]) => [Math.round(i * hz), round(tall)]).sort((a, b) => b[1] - a[1]).slice(0, 40),
+    spiky: round(r.spiky), repeat: r.best > 0.3 ? round(r.rateHz) : null, depth: Math.round(r.depth * 100) / 100,
+  };
+}
+
+function analyseJS(samples, rate) {
   const x = samples, n = x.length;
   let sum = 0, clipped = 0;
   for (const v of x) { sum += v * v; if (Math.abs(v) > 0.985) clipped++; }
-  const level = db(sum / n), hz = rate / SIZE, p = spectrum(x);
+  const hz = rate / SIZE, p = spectrum(x);
   const top = Math.min(HIGH, rate * 0.45);
-  const raw = BANDS.map((c) => {
+  const bands = BANDS.map((c) => {
     if (c > top) return null;
     const a = Math.max(1, c / 2 ** (1 / 12) / hz), b = Math.max(a + 1, (c * 2 ** (1 / 12)) / hz);
     let s = 0, k = 0;
@@ -61,11 +102,11 @@ export function fingerprint(samples, rate) {
     return db(s / k);
   });
   // Remove overall loudness, so holding the phone a bit closer does not count as a change.
-  const mid = median(raw.filter((v) => v !== null));
-  return { level: round(level), clipped: clipped / n, seconds: n / rate, bands: raw.map((v) => (v === null ? null : round(v - mid))), tones: findTones(p, hz, top), ...knocking(x, rate) };
+  const mid = median(bands.filter((v) => v !== null));
+  return { level: db(sum / n), clipped, bands, mid, tones: findTones(p, hz, top), ...knocking(x, rate) };
 }
 
-/** Narrow peaks standing well above their surroundings: [frequency, height in dB]. */
+/** Narrow peaks standing well above their surroundings: [spectrum bin, height in dB]. */
 function findTones(p, hz, top) {
   const d = Array.from(p, db), out = [];
   for (let i = Math.ceil(LOW / hz); i < top / hz && i < d.length - 2; i++) {
@@ -73,9 +114,9 @@ function findTones(p, hz, top) {
     const reach = Math.max(8, Math.round(i * 0.12)), around = [];
     for (let k = Math.max(1, i - reach); k <= Math.min(d.length - 1, i + reach); k++) if (Math.abs(k - i) > 3) around.push(d[k]);
     const tall = d[i] - median(around);
-    if (tall > 9) out.push([Math.round(i * hz), round(tall)]);
+    if (tall > 9) out.push([i, tall]);
   }
-  return out.sort((a, b) => b[1] - a[1]).slice(0, 40);
+  return out;
 }
 
 /** How spiky the sound is, and how often the spikes repeat. */
@@ -88,7 +129,7 @@ function knocking(x, rate) {
     const v = x[i] - lp; m2 += v * v; m4 += v ** 4; acc += v * v;
     if ((i + 1) % step === 0) { env.push(Math.sqrt(acc / step)); acc = 0; }
   }
-  const spiky = round((m4 / x.length) / ((m2 / x.length) ** 2 + 1e-30)), avg = mean(env), e = env.map((v) => v - avg), er = rate / step;
+  const spiky = (m4 / x.length) / ((m2 / x.length) ** 2 + 1e-30), avg = mean(env), e = env.map((v) => v - avg), er = rate / step;
   const power = mean(e.map((v) => v * v)) || 1e-30;
   const r = [], peaks = [];
   for (let lag = 0; lag <= er * 1.2 && lag < e.length / 2; lag++) { let s = 0; for (let i = 0; i + lag < e.length; i++) s += e[i] * e[i + lag]; r[lag] = s / (e.length - lag) / power; }
@@ -98,7 +139,7 @@ function knocking(x, rate) {
   const strongest = peaks.reduce((x, y) => (r[y] > r[x] ? y : x), peaks[0]), best = peaks.length ? r[strongest] : 0;
   const first = peaks.find((l) => r[l] > 0.6 * best);
   const rateHz = first ? (er * Math.max(1, Math.round(strongest / first))) / strongest : null;
-  return { spiky, repeat: best > 0.3 ? round(rateHz) : null, depth: Math.round((Math.sqrt(power) / (avg || 1e-30)) * 100) / 100 };
+  return { spiky, rateHz, best, depth: Math.sqrt(power) / (avg || 1e-30) };
 }
 
 export function problems(f) {
