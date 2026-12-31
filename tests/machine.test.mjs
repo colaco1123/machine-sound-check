@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fft, spectrum, fingerprint, compare, problems, fakeFan } from '../engine.js';
+import { fft, spectrum, fingerprint, compare, problems, fakeFan, nativeReady, useNative } from '../engine.js';
+
+// By default these run on the WebAssembly analysis; MSC_ENGINE=js runs them on the JavaScript one.
+if (process.env.MSC_ENGINE === 'js') await useNative(null); else await nativeReady;
 
 const RATE = 48000;
 const near = (a, b, tol) => assert.ok(Math.abs(a - b) <= tol, `got ${a}, wanted ${b}`);
